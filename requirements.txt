@@ -3,4 +3,5 @@ numpy
 matplotlib
 seaborn
 scikit-learn
-streamlit>=1.57
+joblib
+streamlit>=1.40

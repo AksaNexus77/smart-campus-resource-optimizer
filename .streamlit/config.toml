@@ -1,0 +1,4 @@
+# The app's charts are drawn for a dark background, so force the dark theme.
+[theme]
+base = "dark"
+primaryColor = "#00C49A"

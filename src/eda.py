@@ -49,11 +49,12 @@ def data_quality_report(df: pd.DataFrame) -> dict[str, int]:
     missing = [column for column in REQUIRED_COLUMNS if column not in df.columns]
     if missing:
         raise ValueError(f"dataset is missing columns: {', '.join(missing)}")
+    occupancy = df["Library_Occupancy"]
     return {
         "rows": int(len(df)),
         "missing_values": int(df[REQUIRED_COLUMNS].isna().sum().sum()),
         "duplicate_timestamps": int(df["Timestamp"].duplicated().sum()),
-        "out_of_range": int((~df["Library_Occupancy"].between(0, MAX_CAP)).sum()),
+        "out_of_range": int((occupancy.notna() & ~occupancy.between(0, MAX_CAP)).sum()),
     }
 
 

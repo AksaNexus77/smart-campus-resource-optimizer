@@ -6,7 +6,7 @@ Steps:
   1. Feature engineering (shared with the app via common.build_features)
   2. Train/test split (80/20)
   3. Train RandomForestRegressor
-  4. Evaluate with MAE, RMSE, R²
+  4. Evaluate with MAE, RMSE, R²  (random split AND a stricter chronological split)
   5. Save model + metrics -> model.pkl
   6. Plot feature importances + actual vs predicted
 
@@ -14,6 +14,8 @@ Run:  python train_model.py   (needs campus_library_data.csv)
 """
 
 import sys
+
+sys.stdout.reconfigure(encoding="utf-8")
 
 import joblib
 import matplotlib
@@ -66,10 +68,25 @@ print(f"  MAE  (Mean Absolute Error)  : {mae:.2f}  people")
 print(f"  RMSE (Root Mean Sq. Error)  : {rmse:.2f} people")
 print(f"  R²   (Goodness of Fit)      : {r2:.4f}  (1.0 = perfect)")
 
+# ── 5b. Stricter check: train on the first 80 % of the YEAR, test on the last 20 % ──
+# (a random split lets the test set share near-identical rows with training data;
+#  a chronological split shows how the model copes with genuinely later dates)
+cut = int(len(df) * 0.80)
+model_t = RandomForestRegressor(n_estimators=100, max_depth=12, min_samples_leaf=4,
+                                random_state=SEED, n_jobs=-1).fit(X.iloc[:cut], y.iloc[:cut])
+pred_t = model_t.predict(X.iloc[cut:])
+t_mae  = mean_absolute_error(y.iloc[cut:], pred_t)
+t_rmse = float(np.sqrt(mean_squared_error(y.iloc[cut:], pred_t)))
+t_r2   = r2_score(y.iloc[cut:], pred_t)
+print("\n── Chronological hold-out (last 20 % of dates) ───────────────────────")
+print(f"  MAE {t_mae:.2f}  |  RMSE {t_rmse:.2f}  |  R² {t_r2:.4f}")
+
 # ── 6. Save model (compressed) + metrics for the app ───────────────────────────
 joblib.dump(
     {"model": model, "features": FEATURES,
-     "metrics": {"mae": float(mae), "rmse": rmse, "r2": float(r2)}},
+     "metrics": {"mae": float(mae), "rmse": rmse, "r2": float(r2),
+                 "n_train": len(X_train), "n_test": len(X_test),
+                 "time_split": {"mae": float(t_mae), "rmse": t_rmse, "r2": float(t_r2)}}},
     MODEL_PATH, compress=3,
 )
 print(f"\n✅  Model saved: {MODEL_PATH.name} ({MODEL_PATH.stat().st_size / 1024:.0f} KB)")

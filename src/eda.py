@@ -20,7 +20,11 @@ import matplotlib.ticker as mticker
 import pandas as pd
 import seaborn as sns
 
-from common import DATA_PATH, DAY_ORDER, EXAM_MONTHS, FIGURES_DIR
+from common import DATA_PATH, DAY_ORDER, EXAM_MONTHS, FIGURES_DIR, MAX_CAP
+
+REQUIRED_COLUMNS = [
+    "Timestamp", "Day_of_Week", "Hour", "Month", "Is_Exam_Week", "Library_Occupancy",
+]
 
 
 def load_data(path: Path = DATA_PATH) -> pd.DataFrame:
@@ -38,6 +42,19 @@ def load_data(path: Path = DATA_PATH) -> pd.DataFrame:
 def configure_style() -> None:
     """Apply a consistent Matplotlib/Seaborn visual theme."""
     sns.set_theme(style="darkgrid", palette="muted")
+
+
+def data_quality_report(df: pd.DataFrame) -> dict[str, int]:
+    """Return basic quality counts used before plotting."""
+    missing = [column for column in REQUIRED_COLUMNS if column not in df.columns]
+    if missing:
+        raise ValueError(f"dataset is missing columns: {', '.join(missing)}")
+    return {
+        "rows": int(len(df)),
+        "missing_values": int(df[REQUIRED_COLUMNS].isna().sum().sum()),
+        "duplicate_timestamps": int(df["Timestamp"].duplicated().sum()),
+        "out_of_range": int((~df["Library_Occupancy"].between(0, MAX_CAP)).sum()),
+    }
 
 
 def _save(fig: plt.Figure, out_dir: Path, filename: str) -> Path:
@@ -157,7 +174,11 @@ def main() -> int:
     except FileNotFoundError as exc:
         raise SystemExit(f"❌  {exc}") from exc
 
-    print(f"✅  Loaded {len(df):,} rows")
+    report = data_quality_report(df)
+    print(f"✅  Loaded {report['rows']:,} rows")
+    print(f"    Quality  : {report['missing_values']} missing · "
+          f"{report['duplicate_timestamps']} duplicate timestamps · "
+          f"{report['out_of_range']} out of range")
     configure_style()
     for plot in (plot_heatmap, plot_exam_vs_normal, plot_boxplot, plot_monthly):
         plot(df)

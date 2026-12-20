@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import TimeSeriesSplit, train_test_split
 
 from common import (DATA_PATH, DAY_MAP, FEATURES, FIGURES_DIR, MODEL_DIR,
                     MODEL_PATH, SEED, TARGET, build_features)
@@ -90,6 +90,27 @@ def evaluate_chronological(
     model = train_random_forest(X.iloc[:cut], y.iloc[:cut])
     prediction = model.predict(X.iloc[cut:])
     return evaluate_predictions(y.iloc[cut:], prediction)
+
+
+def cross_validate_time_series(
+    X: pd.DataFrame, y: pd.Series, n_splits: int = 5, random_state: int = SEED
+) -> dict[str, float]:
+    """Expanding-window time-series cross-validation on chronological rows."""
+    splitter = TimeSeriesSplit(n_splits=n_splits)
+    scores: list[dict[str, float]] = []
+    for train_idx, test_idx in splitter.split(X):
+        model = train_random_forest(X.iloc[train_idx], y.iloc[train_idx], random_state=random_state)
+        prediction = model.predict(X.iloc[test_idx])
+        scores.append(evaluate_predictions(y.iloc[test_idx], prediction))
+    return {
+        "folds": n_splits,
+        "mae_mean": float(np.mean([score["mae"] for score in scores])),
+        "mae_std": float(np.std([score["mae"] for score in scores])),
+        "rmse_mean": float(np.mean([score["rmse"] for score in scores])),
+        "rmse_std": float(np.std([score["rmse"] for score in scores])),
+        "r2_mean": float(np.mean([score["r2"] for score in scores])),
+        "r2_std": float(np.std([score["r2"] for score in scores])),
+    }
 
 
 def save_model(
@@ -180,11 +201,18 @@ def main() -> int:
     print("\n── Chronological hold-out (last 20 % of dates) ───────────────────────")
     print(f"  MAE {time_split['mae']:.2f}  |  RMSE {time_split['rmse']:.2f}  |  R² {time_split['r2']:.4f}")
 
+    print("\n── Time-series cross-validation (5 expanding folds) ──────────────────")
+    cv = cross_validate_time_series(X, y)
+    print(f"  MAE {cv['mae_mean']:.2f} ± {cv['mae_std']:.2f}  |  "
+          f"RMSE {cv['rmse_mean']:.2f} ± {cv['rmse_std']:.2f}  |  "
+          f"R² {cv['r2_mean']:.4f} ± {cv['r2_std']:.4f}")
+
     metrics = {
         **scores,
         "n_train": len(X_train),
         "n_test": len(X_test),
         "time_split": time_split,
+        "cv": cv,
     }
     path = save_model(model, metrics)
     print(f"\n✅  Model saved: {path.name} ({path.stat().st_size / 1024:.0f} KB)")

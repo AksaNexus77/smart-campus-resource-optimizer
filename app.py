@@ -208,6 +208,15 @@ with tab_plan:
             hide_index=True,
             alt="Eight best study slots for selected days",
         )
+        exam_suffix = "exam" if is_exam else "normal"
+        st.download_button(
+            "Download study plan (CSV)",
+            best[["Day", "Time", "Predicted", "Status"]].to_csv(index=False),
+            file_name=f"study_plan_month{month:02d}_{exam_suffix}.csv",
+            mime="text/csv",
+            icon=":material/download:",
+            key="download_plan",
+        )
     else:
         st.info("Pick at least one day.")
 

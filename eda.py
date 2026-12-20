@@ -2,10 +2,11 @@
 Smart Campus Resource Optimizer
 Phase 2: Exploratory Data Analysis (EDA)
 -----------------------------------------
-Generates 3 plots saved as PNG files:
+Generates 4 plots saved as PNG files:
   1. Heatmap  — occupancy by Hour × Day of Week
   2. Line plot — average occupancy across the day (exam vs normal period)
   3. Box plot  — occupancy distribution per day of week
+  4. Bar plot  — average occupancy per month (exam months highlighted)
 
 Run:  python eda.py   (needs campus_library_data.csv from generate_data.py)
 """
@@ -19,7 +20,7 @@ import matplotlib.ticker as mticker
 import pandas as pd
 import seaborn as sns
 
-from common import BASE_DIR, DATA_PATH, DAY_ORDER
+from common import BASE_DIR, DATA_PATH, DAY_ORDER, EXAM_MONTHS
 
 # ── Load data ──────────────────────────────────────────────────────────────────
 if not DATA_PATH.exists():
@@ -102,6 +103,26 @@ plt.tight_layout()
 plt.savefig(BASE_DIR / "eda_boxplot.png", dpi=150)
 plt.close()
 print("✅  Saved: eda_boxplot.png")
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Plot 4 — Bar: Average occupancy per month (exam months highlighted)
+# ══════════════════════════════════════════════════════════════════════════════
+monthly = df.groupby("Month")["Library_Occupancy"].mean()
+fig, ax = plt.subplots(figsize=(12, 5))
+bars = ax.bar(monthly.index, monthly.values,
+              color=["#E05C5C" if m in EXAM_MONTHS else "#5B9BD5" for m in monthly.index])
+ax.bar_label(bars, fmt="%.0f", padding=3, fontsize=9)
+ax.set_xticks(range(1, 13))
+ax.set_xticklabels(["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
+ax.set_title("Average Occupancy per Month  (red = exam months)",
+             fontsize=14, fontweight="bold", pad=14)
+ax.set_xlabel("Month", fontsize=11)
+ax.set_ylabel("Avg Occupancy (people)", fontsize=11)
+plt.tight_layout()
+plt.savefig(BASE_DIR / "eda_monthly.png", dpi=150)
+plt.close()
+print("✅  Saved: eda_monthly.png")
 
 # ── Quick stats ────────────────────────────────────────────────────────────────
 print("\n── Key Insights ──────────────────────────────────────────────────────")

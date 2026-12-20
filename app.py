@@ -323,15 +323,34 @@ with tab_about:
     if metrics:
         st.subheader("Accuracy", icon=":material/track_changes:")
         ts = metrics.get("time_split")
+        cv = metrics.get("cv")
         rows = [{"Test": "Random 80/20 split", "MAE": metrics["mae"], "RMSE": metrics["rmse"], "R²": metrics["r2"]}]
         if ts:
             rows.append({"Test": "Chronological (last 20 % of dates)", "MAE": ts["mae"], "RMSE": ts["rmse"], "R²": ts["r2"]})
+        if cv:
+            rows.append({"Test": f"Time-series CV ({cv['folds']}-fold mean)",
+                         "MAE": cv["mae_mean"], "RMSE": cv["rmse_mean"], "R²": cv["r2_mean"]})
         st.dataframe(
             pd.DataFrame(rows).round(2),
             hide_index=True,
             alt="Model accuracy metrics",
         )
+        if cv:
+            st.caption(f"Cross-validation spread: MAE ±{cv['mae_std']:.2f} · "
+                       f"RMSE ±{cv['rmse_std']:.2f} · R² ±{cv['r2_std']:.4f}.")
         st.caption("The data has ±5 % (≈15 people) built-in noise, so an RMSE near 15 is close to the best possible.")
+        if metadata:
+            details = []
+            if metadata.get("trained_at_utc"):
+                details.append(f"trained {str(metadata['trained_at_utc'])[:10]}")
+            if metadata.get("sklearn_version"):
+                details.append(f"scikit-learn {metadata['sklearn_version']}")
+            if metadata.get("dataset_rows"):
+                details.append(f"{int(metadata['dataset_rows']):,} training rows")
+            if metadata.get("dataset_sha256"):
+                details.append(f"data SHA-256 {str(metadata['dataset_sha256'])[:12]}…")
+            if details:
+                st.caption("Model artifact: " + " · ".join(details))
     st.subheader("What the model pays attention to", icon=":material/query_stats:")
     imp = pd.DataFrame({"Feature": FEATURES, "Importance": model.feature_importances_}).sort_values("Importance", ascending=False)
     st.altair_chart(

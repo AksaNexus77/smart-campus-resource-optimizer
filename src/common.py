@@ -7,6 +7,7 @@ app.py, tests/test_project.py) imports from this file, so constants, feature
 engineering and prediction helpers are defined ONCE and can never drift apart.
 """
 
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,8 @@ FEATURES = ["Hour", "Hour_sin", "Hour_cos",
             "Month", "Month_sin", "Month_cos",
             "Day_Num", "Is_Exam_Week"]
 TARGET = "Library_Occupancy"
+MODEL_SCHEMA_VERSION = 1
+REQUIRED_MODEL_KEYS = ("model", "features", "metrics")
 
 # (upper limit of occupancy fraction, short name, icon, long label, colour)
 STATUS_LEVELS = [
@@ -163,3 +166,47 @@ def forecast_week(model: Any, month: int, is_exam: Any) -> pd.DataFrame:
 def open_hours(df: pd.DataFrame) -> pd.DataFrame:
     """Keep only rows inside the library's study hours."""
     return df[(df["Hour"] >= OPEN_HOUR) & (df["Hour"] < CLOSE_HOUR)]
+
+
+# ── Artifact and data helpers ─────────────────────────────────────────────────
+def dataset_fingerprint(path: Path = DATA_PATH) -> str:
+    """Return the SHA-256 hex digest of the dataset file."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def validate_model_payload(payload: Any) -> dict[str, Any]:
+    """Validate a loaded model artifact and return it unchanged.
+
+    Raises ValueError with an actionable message when the artifact is malformed
+    or was trained for a different feature schema.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("model artifact must be a dict with 'model', 'features' and 'metrics'")
+    missing = [key for key in REQUIRED_MODEL_KEYS if key not in payload]
+    if missing:
+        raise ValueError(f"model artifact is missing: {', '.join(missing)}")
+    if payload["features"] != FEATURES:
+        raise ValueError("model was trained with a different feature list; "
+                         "run `python src/train_model.py` again")
+    model = payload["model"]
+    if not hasattr(model, "predict") or not hasattr(model, "estimators_"):
+        raise ValueError("model artifact does not contain a trained RandomForestRegressor")
+    metrics = payload["metrics"]
+    if not isinstance(metrics, dict) or not {"mae", "rmse", "r2"} <= set(metrics):
+        raise ValueError("model artifact metrics are incomplete")
+    for key in ("mae", "rmse", "r2"):
+        try:
+            value = float(metrics[key])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"model metric {key!r} is not numeric") from exc
+        if not np.isfinite(value):
+            raise ValueError(f"model metric {key!r} is not finite")
+    metadata = payload.get("metadata")
+    if isinstance(metadata, dict) and metadata.get("schema_version") not in (None, MODEL_SCHEMA_VERSION):
+        raise ValueError("model artifact schema version is not supported; "
+                         "run `python src/train_model.py` again")
+    return payload

@@ -256,6 +256,19 @@ with tab_ins:
         k4.metric("Exam boost", f"+{summary['exam_boost_pct']:.0f}%",
                   f"{summary['exam_delta']:+.0f} people", border=True)
 
+        quality = analytics.data_quality_summary(data)
+        if quality["passed"]:
+            st.success(
+                f"Data quality checks passed — {quality['rows']:,} hourly rows across "
+                f"{quality['months_covered']} months, no missing, duplicate or out-of-range records.",
+                icon=":material/verified:",
+            )
+        else:
+            details = ", ".join(
+                f"{name.replace('_', ' ')} ({quality[name]})" for name in quality["issues"]
+            )
+            st.warning(f"Data quality issues detected: {details}.", icon=":material/warning:")
+
         g1, g2 = st.columns(2, gap="large")
         with g1:
             st.subheader("Weekday vs weekend, by hour")

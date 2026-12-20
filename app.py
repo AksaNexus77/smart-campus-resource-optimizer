@@ -17,30 +17,9 @@ from common import (BASE_DIR, CLOSE_HOUR, DATA_PATH, DAY_ORDER, EXAM_MONTHS,
                     FEATURES, MAX_CAP, MODEL_PATH, OPEN_HOUR, TIMEZONE, VERSION,
                     fmt_hour, forecast_day, forecast_week, open_hours, status_for)
 
-st.set_page_config(page_title="Smart Campus Resource Optimizer", page_icon="📚",
+st.set_page_config(page_title="Smart campus resource optimizer",
+                   page_icon=":material/library_books:",
                    layout="wide", initial_sidebar_state="expanded")
-
-# ── Styling (works in light AND dark theme) ────────────────────────────────────
-st.markdown("""
-<style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
-    html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
-    .block-container { padding-top: 2rem; max-width: 1200px; }
-    .card { border: 1px solid rgba(128,128,128,.28); border-radius: 16px;
-            padding: 22px 24px; background: rgba(128,128,128,.07); }
-    .when { font-size: .95rem; opacity: .7; letter-spacing: .04em; text-transform: uppercase; }
-    .big-number { font-size: 4.2rem; font-weight: 800; line-height: 1.05; color: #00C49A; }
-    .sub { opacity: .7; font-size: .92rem; margin-bottom: 10px; }
-    .badge { display: inline-block; padding: 6px 18px; border-radius: 20px;
-             font-weight: 600; font-size: 1rem; margin: 6px 0 16px 0; }
-    .bar { position: relative; height: 20px; border-radius: 10px;
-           background: rgba(128,128,128,.28); overflow: hidden; }
-    .fill { height: 100%; border-radius: 10px; }
-    .tick { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.55); }
-    .legend { display: flex; justify-content: space-between; font-size: .75rem;
-              opacity: .6; margin-top: 4px; }
-</style>
-""", unsafe_allow_html=True)
 
 
 # ── Cached loaders ─────────────────────────────────────────────────────────────
@@ -73,7 +52,7 @@ def now_local() -> datetime:
 
 
 # ── Load model (with friendly errors) ──────────────────────────────────────────
-st.title("📚 Smart Campus Resource Optimizer")
+st.title("Smart campus resource optimizer", icon=":material/library_books:")
 st.caption("Find the best time to study — predicted library occupancy, hour by hour.")
 
 try:
@@ -103,70 +82,77 @@ def use_now():
 
 
 with st.sidebar:
-    st.header("🎛️ When are you going?")
-    st.button("⏱️  Use current time", on_click=use_now)
+    st.header("When are you going?", icon=":material/schedule:")
+    st.button("Use current time", icon=":material/my_location:", on_click=use_now, width="stretch")
     sel_date = st.date_input("Date", key="sel_date",
                              help="Only the weekday and month matter — the model learned weekly and seasonal patterns.")
     hour = st.slider("Hour of day", 0, 23, key="hour", format="%d:00")
     month, day_num = sel_date.month, sel_date.weekday()
     day_name = DAY_ORDER[day_num]
     is_exam = st.checkbox(
-        "📝  Exam period", value=month in EXAM_MONTHS, key=f"exam_{month}",
+        "Exam period", value=month in EXAM_MONTHS, key=f"exam_{month}",
         help="Turned on automatically for months "
              f"{', '.join(map(str, sorted(EXAM_MONTHS)))} (finals in the training data). Tick it to test 'what if'.")
-    st.divider()
-    st.markdown(f"**{day_name}**, {sel_date:%d %B}")
-    st.caption(f"Capacity: {MAX_CAP} seats · Study hours {fmt_hour(OPEN_HOUR)}–{fmt_hour(CLOSE_HOUR)}")
-    if metrics:
-        st.caption(f"Model error: ±{metrics['mae']:.0f} people (MAE) · R² {metrics['r2']:.2f}")
+    with st.container(border=True):
+        st.markdown(f"**{day_name}**, {sel_date:%d %B}")
+        st.caption(f"Capacity: {MAX_CAP} seats · Study hours {fmt_hour(OPEN_HOUR)}–{fmt_hour(CLOSE_HOUR)}")
+        if metrics:
+            st.caption(f"Model error: ±{metrics['mae']:.0f} people (MAE) · R² {metrics['r2']:.2f}")
 
 # ── Predictions for the selection ──────────────────────────────────────────────
 fc   = get_forecast(day_num, month, bool(is_exam), sig)
 row  = fc.iloc[hour]
 pred, lo, hi = int(row.Predicted), int(row.Low), int(row.High)
 pct  = pred / MAX_CAP
-label, color = status_for(pct)
+label, _ = status_for(pct)
 prev = int(fc.Predicted.iloc[(hour - 1) % 24])
 study = open_hours(fc)
 quiet = study.loc[study.Predicted.idxmin()]
 
 tab_pred, tab_plan, tab_cmp, tab_ins, tab_about = st.tabs(
-    ["🎯 Prediction", "🗓️ Weekly planner", "⚖️ Compare", "📊 Insights", "ℹ️ About"])
+    [":material/online_prediction: Prediction",
+     ":material/calendar_month: Weekly planner",
+     ":material/compare_arrows: Compare",
+     ":material/insights: Insights",
+     ":material/info: About"])
 
 # ═══════════════════════════ TAB 1 · PREDICTION ═══════════════════════════════
 with tab_pred:
     left, right = st.columns([3, 2], gap="large")
     with left:
-        bar = (f'<div class="bar"><div class="fill" style="width:{pct*100:.1f}%;background:{color}"></div>'
-               + "".join(f'<div class="tick" style="left:{t}%"></div>' for t in (40, 70, 90))
-               + '</div><div class="legend"><span>0</span><span>40%</span><span>70%</span>'
-                 f'<span>90%</span><span>{MAX_CAP}</span></div>')
-        st.markdown(
-            f'<div class="card"><div class="when">{day_name} · {fmt_hour(hour)}'
-            f'{" · exam period" if is_exam else ""}</div>'
-            f'<div class="big-number">{pred}</div><div class="sub">people expected in the library</div>'
-            f'<span class="badge" style="background:{color}26;color:{color};border:1.5px solid {color}">{label}</span>'
-            f'{bar}</div>', unsafe_allow_html=True)
+        with st.container(border=True):
+            st.caption(f"{day_name} · {fmt_hour(hour)}" + (" · Exam period" if is_exam else ""))
+            st.metric("People expected in the library", pred)
+            badge_color = "green" if pct < 0.40 else "orange" if pct < 0.70 else "red"
+            st.badge(label.split("  ", 1)[1], color=badge_color)
+            st.progress(min(float(pct), 1.0), text=f"{pct * 100:.0f}% of {MAX_CAP} seats")
+            st.caption("Busy from 40% · crowded from 70% · near full at 90%")
     with right:
-        st.metric("Free seats", f"{MAX_CAP - pred}", help="Capacity minus predicted people")
+        st.metric("Free seats", f"{MAX_CAP - pred}", help="Capacity minus predicted people",
+                  icon=":material/event_seat:", border=True)
         st.metric("Change vs previous hour", f"{pred}", delta=f"{pred - prev:+d} people",
-                  delta_color="inverse")
+                  delta_color="inverse", icon=":material/swap_vert:", border=True)
         st.metric("Model range", f"{lo} – {hi}",
-                  help="10th–90th percentile of the 100 trees' predictions (model uncertainty, not real-world noise).")
+                  help="10th–90th percentile of the 100 trees' predictions (model uncertainty, not real-world noise).",
+                  icon=":material/straighten:", border=True)
 
     # Advice
     if pct < 0.40:
-        st.success(f"✅ Good time to go — plenty of seats ({MAX_CAP - pred} free).")
+        st.success(f"Good time to go — plenty of seats ({MAX_CAP - pred} free).",
+                   icon=":material/check_circle:")
     else:
         later = study[(study.Hour > hour) & (study.Predicted / MAX_CAP < 0.70)]
         tip = (f" It should ease around **{later.iloc[0].Time}** (~{int(later.iloc[0].Predicted)} people)."
                if len(later) else "")
         msg = (f"{label.split('  ', 1)[1]}. Quietest study hour today: **{quiet.Time}** "
                f"(~{int(quiet.Predicted)} people).{tip}")
-        (st.warning if pct < 0.90 else st.error)(msg)
+        if pct < 0.90:
+            st.warning(msg, icon=":material/warning:")
+        else:
+            st.error(msg, icon=":material/error:")
 
     # 24-hour chart
-    st.subheader("Predicted occupancy through the day")
+    st.subheader("Predicted occupancy through the day", icon=":material/show_chart:")
     st.altair_chart(
         charts.forecast_chart(fc, hour),
         alt="Predicted library occupancy through the day, with the selected hour and model range",
@@ -178,27 +164,30 @@ with tab_pred:
     c1, c2 = st.columns(2, gap="large")
     cols = {"Time": "Time", "Predicted": "People", "Status": "Status"}
     with c1:
-        st.markdown(f"**🌿 Quietest hours** ({fmt_hour(OPEN_HOUR)}–{fmt_hour(CLOSE_HOUR)})")
+        st.subheader(f"Quietest hours ({fmt_hour(OPEN_HOUR)}–{fmt_hour(CLOSE_HOUR)})",
+                     icon=":material/eco:")
         st.dataframe(
             study.nsmallest(3, "Predicted")[list(cols)].rename(columns=cols),
             hide_index=True,
             alt="Three quietest study hours",
         )
     with c2:
-        st.markdown("**🔥 Busiest hours**")
+        st.subheader("Busiest hours", icon=":material/local_fire_department:")
         st.dataframe(
             study.nlargest(3, "Predicted")[list(cols)].rename(columns=cols),
             hide_index=True,
             alt="Three busiest study hours",
         )
 
-    st.download_button("⬇️  Download this day's forecast (CSV)",
+    st.download_button("Download this day's forecast (CSV)",
                        fc[["Hour", "Time", "Predicted", "Low", "High", "Percent", "Status"]].to_csv(index=False),
-                       file_name=f"forecast_{day_name.lower()}_month{month:02d}.csv", mime="text/csv")
+                       file_name=f"forecast_{day_name.lower()}_month{month:02d}.csv", mime="text/csv",
+                       icon=":material/download:")
 
 # ═══════════════════════════ TAB 2 · WEEKLY PLANNER ═══════════════════════════
 with tab_plan:
-    st.subheader(f"Whole week at a glance — month {month}{' · exam period' if is_exam else ''}")
+    st.subheader(f"Whole week at a glance — month {month}{' · Exam period' if is_exam else ''}",
+                 icon=":material/calendar_month:")
     grid = get_week(month, bool(is_exam), sig)
     st.altair_chart(
         charts.week_heatmap(grid, day_name, hour),
@@ -206,7 +195,7 @@ with tab_plan:
     )
     st.caption("Green outline = your selected slot.")
 
-    st.subheader("🌿 Best slots to study this week")
+    st.subheader("Best slots to study this week", icon=":material/eco:")
     days_pick = st.multiselect("Days you can study", DAY_ORDER, default=DAY_ORDER[:5])
     best = open_hours(grid[grid.Day.isin(days_pick)])
     if len(best):
@@ -221,7 +210,8 @@ with tab_plan:
 
 # ═══════════════════════════ TAB 3 · COMPARE ══════════════════════════════════
 with tab_cmp:
-    st.subheader(f"Exam period vs normal — {day_name}, month {month}")
+    st.subheader(f"Exam period vs normal — {day_name}, month {month}",
+                 icon=":material/compare_arrows:")
     f_norm, f_exam = (get_forecast(day_num, month, flag, sig) for flag in (False, True))
     both = pd.concat([f_norm.assign(Series="Normal"), f_exam.assign(Series="Exam")])
     st.altair_chart(
@@ -229,12 +219,14 @@ with tab_cmp:
         alt="Normal and exam-period occupancy comparison for the selected day",
     )
     a, b, c = st.columns(3)
-    a.metric(f"Normal at {fmt_hour(hour)}", int(f_norm.Predicted[hour]))
+    a.metric(f"Normal at {fmt_hour(hour)}", int(f_norm.Predicted[hour]), border=True)
     b.metric(f"Exam at {fmt_hour(hour)}", int(f_exam.Predicted[hour]),
-             delta=f"{int(f_exam.Predicted[hour] - f_norm.Predicted[hour]):+d}", delta_color="inverse")
-    c.metric("Exam peak", f"{fmt_hour(int(f_exam.Predicted.idxmax()))} · {int(f_exam.Predicted.max())}")
+             delta=f"{int(f_exam.Predicted[hour] - f_norm.Predicted[hour]):+d}", delta_color="inverse",
+             border=True)
+    c.metric("Exam peak", f"{fmt_hour(int(f_exam.Predicted.idxmax()))} · {int(f_exam.Predicted.max())}",
+             border=True)
 
-    st.subheader("Compare days of the week")
+    st.subheader("Compare days of the week", icon=":material/date_range:")
     pick_days = st.multiselect("Days", DAY_ORDER, default=["Monday", "Wednesday", "Saturday"],
                                key="cmp_days")
     if pick_days:
@@ -256,14 +248,15 @@ with tab_ins:
         peak_day, peak_hour = slot.idxmax()
         exam_avg, norm_avg = (data[data.Is_Exam_Week == f][occ].mean() for f in (1, 0))
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Records", f"{len(data):,}")
-        k2.metric("Average occupancy", f"{data[occ].mean():.0f}")
-        k3.metric("Busiest slot", f"{peak_day[:3]} {fmt_hour(peak_hour)}", f"{slot.max():.0f} avg")
-        k4.metric("Exam boost", f"+{(exam_avg / norm_avg - 1) * 100:.0f}%", f"{exam_avg - norm_avg:+.0f} people")
+        k1.metric("Records", f"{len(data):,}", border=True)
+        k2.metric("Average occupancy", f"{data[occ].mean():.0f}", border=True)
+        k3.metric("Busiest slot", f"{peak_day[:3]} {fmt_hour(peak_hour)}", f"{slot.max():.0f} avg", border=True)
+        k4.metric("Exam boost", f"+{(exam_avg / norm_avg - 1) * 100:.0f}%", f"{exam_avg - norm_avg:+.0f} people",
+                  border=True)
 
         g1, g2 = st.columns(2, gap="large")
         with g1:
-            st.markdown("**Weekday vs weekend, by hour**")
+            st.subheader("Weekday vs weekend, by hour")
             wk = data.assign(
                 Type=np.where(
                     data.Timestamp.dt.day_of_week < 5,
@@ -277,7 +270,7 @@ with tab_ins:
                 alt="Average weekday and weekend occupancy by hour",
             )
         with g2:
-            st.markdown("**Average occupancy per month**")
+            st.subheader("Average occupancy per month")
             mo = data.groupby("Month")[occ].mean().reset_index()
             mo["Exam"] = mo.Month.isin(EXAM_MONTHS).map({True: "Exam", False: "Normal"})
             st.altair_chart(
@@ -285,17 +278,20 @@ with tab_ins:
                 alt="Average library occupancy by month, grouped by exam period",
             )
 
-        with st.expander("🖼️ Static charts generated by eda.py"):
+        with st.expander("Static charts generated by eda.py", icon=":material/image:"):
             imgs = [("eda_heatmap.png", "Hour × day heatmap"), ("eda_exam_vs_normal.png", "Exam vs normal"),
                     ("eda_boxplot.png", "Distribution per day"), ("eda_monthly.png", "Monthly average")]
-            for name, cap in imgs:
+            img_cols = st.columns(2)
+            for i, (name, cap) in enumerate(imgs):
                 if (BASE_DIR / name).exists():
-                    st.image(
-                        str(BASE_DIR / name),
-                        caption=cap,
-                        alt=f"Static chart: {cap}",
-                    )
-        with st.expander("🗃️ Raw data preview"):
+                    with img_cols[i % 2]:
+                        st.image(
+                            str(BASE_DIR / name),
+                            caption=cap,
+                            alt=f"Static chart: {cap}",
+                            width="stretch",
+                        )
+        with st.expander("Raw data preview", icon=":material/table:"):
             st.dataframe(
                 data.head(200),
                 hide_index=True,
@@ -304,14 +300,14 @@ with tab_ins:
 
 # ═══════════════════════════ TAB 5 · ABOUT ════════════════════════════════════
 with tab_about:
-    st.subheader("How it works")
+    st.subheader("How it works", icon=":material/lightbulb:")
     st.markdown(
         "A **Random Forest** (100 trees) learned from one year of synthetic hourly occupancy data. "
         "Inputs are the hour, weekday, month and an exam-period flag; hour and month are also encoded "
         "as sine/cosine so 23:00 and 00:00 count as neighbours. The shaded band on the forecast shows "
         "how much the individual trees disagree.")
     if metrics:
-        st.subheader("Accuracy")
+        st.subheader("Accuracy", icon=":material/track_changes:")
         ts = metrics.get("time_split")
         rows = [{"Test": "Random 80/20 split", "MAE": metrics["mae"], "RMSE": metrics["rmse"], "R²": metrics["r2"]}]
         if ts:
@@ -322,18 +318,18 @@ with tab_about:
             alt="Model accuracy metrics",
         )
         st.caption("The data has ±5 % (≈15 people) built-in noise, so an RMSE near 15 is close to the best possible.")
-    st.subheader("What the model pays attention to")
+    st.subheader("What the model pays attention to", icon=":material/query_stats:")
     imp = pd.DataFrame({"Feature": FEATURES, "Importance": model.feature_importances_}).sort_values("Importance", ascending=False)
     st.altair_chart(
         charts.importance_bars(imp),
         alt="Model feature importance ranked from most to least influential",
     )
-    st.subheader("Limitations")
+    st.subheader("Limitations", icon=":material/warning:")
     st.markdown("- The data is **synthetic**: it shows the method works, not how a real library behaves.\n"
                 "- Exam periods are whole months (Jan & May) in the training data.\n"
                 "- The year is ignored — only weekday, hour and month are used.\n"
                 "- Public holidays and special events are not modelled.")
 
-st.divider()
+st.space("small")
 st.caption(f"v{VERSION} · KPIT Python & Scikit-Learn Course · "
            "RandomForestRegressor · #SmartCampus")

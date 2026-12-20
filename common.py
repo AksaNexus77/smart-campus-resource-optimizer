@@ -1,10 +1,10 @@
 """
 Smart Campus Resource Optimizer
-Shared configuration + helpers
--------------------------------
-Every script (generate_data.py, eda.py, train_model.py, app.py) imports from
-this file, so constants and feature engineering are defined ONCE and can never
-drift apart between training and the web app.
+Shared configuration + helpers  (v3)
+-------------------------------------
+Every script (generate_data.py, eda.py, train_model.py, app.py,
+test_project.py) imports from this file, so constants, feature engineering and
+prediction helpers are defined ONCE and can never drift apart.
 """
 
 from pathlib import Path
@@ -22,7 +22,14 @@ MAX_CAP     = 300            # library seats
 START_DATE  = "2024-01-01"
 DAYS        = 366            # full year (2024 is a leap year) -> all 12 months
 SEED        = 42
+NOISE_STD   = 0.05           # ±5 % random noise in the synthetic data
 EXAM_MONTHS = {1, 5}         # Jan & May = finals periods in the synthetic data
+
+# ── App settings ──────────────────────────────────────────────────────────────
+TIMEZONE   = "Asia/Karachi"  # used by the app's "Use current time" button
+OPEN_HOUR  = 8               # "study hours" used by the best-time finder
+CLOSE_HOUR = 22              # (08:00 – 21:59)
+VERSION    = "3.0"
 
 # ── Calendar ──────────────────────────────────────────────────────────────────
 DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday",
@@ -35,11 +42,42 @@ FEATURES = ["Hour", "Hour_sin", "Hour_cos",
             "Day_Num", "Is_Exam_Week"]
 TARGET = "Library_Occupancy"
 
+# (upper limit of occupancy fraction, short name, icon, long label, colour)
+STATUS_LEVELS = [
+    (0.40, "Quiet",    "🟢", "Quiet — Plenty of seats",      "#2ecc71"),
+    (0.70, "Moderate", "🟡", "Moderate — Getting busy",      "#f39c12"),
+    (0.90, "Busy",     "🔴", "Busy — Limited seats left",    "#e74c3c"),
+    (1.01, "Full",     "🚨", "Near Full Capacity!",          "#c0392b"),
+]
+
+
+def _level(pct: float):
+    for level in STATUS_LEVELS:
+        if pct < level[0]:
+            return level
+    return STATUS_LEVELS[-1]
+
+
+def status_for(pct: float):
+    """Occupancy fraction (0-1) -> (long label, colour)."""
+    _, _, icon, label, color = _level(pct)
+    return f"{icon}  {label}", color
+
+
+def status_short(pct: float) -> str:
+    """Occupancy fraction (0-1) -> compact label for tables, e.g. '🟢 Quiet'."""
+    _, short, icon, _, _ = _level(pct)
+    return f"{icon} {short}"
+
+
+def fmt_hour(h: int) -> str:
+    return f"{int(h):02d}:00"
+
 
 def build_features(hour, month, day_num, is_exam) -> pd.DataFrame:
     """Turn raw inputs (scalars or arrays) into the model's feature table.
 
-    Used by BOTH train_model.py and app.py -> no training/serving mismatch.
+    Used by train_model.py AND app.py -> no training/serving mismatch.
     Cyclical (sin/cos) encoding makes hour 23 and hour 0 'close' to each other.
     """
     hour, month, day_num, is_exam = np.broadcast_arrays(
@@ -61,12 +99,44 @@ def build_features(hour, month, day_num, is_exam) -> pd.DataFrame:
     )
 
 
-def status_for(pct: float):
-    """Occupancy fraction (0-1) -> (label, colour). Used by the app."""
-    if pct < 0.40:
-        return "🟢  Quiet — Plenty of seats", "#2ecc71"
-    if pct < 0.70:
-        return "🟡  Moderate — Getting busy", "#f39c12"
-    if pct < 0.90:
-        return "🔴  Busy — Limited seats left", "#e74c3c"
-    return "🚨  Near Full Capacity!", "#c0392b"
+# ── Prediction helpers (used by the app and the tests) ────────────────────────
+def predict_range(model, X: pd.DataFrame, low: float = 10, high: float = 90):
+    """Mean prediction plus a low/high band from the spread of the forest's trees.
+
+    Returns three integer arrays clipped to 0..MAX_CAP. The band shows how much
+    the individual trees disagree (model uncertainty), not real-world noise.
+    """
+    arr = X[FEATURES].to_numpy()
+    per_tree = np.stack([tree.predict(arr) for tree in model.estimators_])
+    clip = lambda a: np.clip(np.rint(a), 0, MAX_CAP).astype(int)
+    return (clip(per_tree.mean(axis=0)),
+            clip(np.percentile(per_tree, low, axis=0)),
+            clip(np.percentile(per_tree, high, axis=0)))
+
+
+def forecast_day(model, day_num: int, month: int, is_exam) -> pd.DataFrame:
+    """24-row forecast table for one day: Hour, Time, Predicted, Low, High, Percent, Status."""
+    hours = np.arange(24)
+    mean, lo, hi = predict_range(model, build_features(hours, month, day_num, int(is_exam)))
+    df = pd.DataFrame({"Hour": hours, "Predicted": mean, "Low": lo, "High": hi})
+    df.insert(1, "Time", df["Hour"].map(fmt_hour))
+    df["Percent"] = (df["Predicted"] / MAX_CAP * 100).round(1)
+    df["Status"]  = (df["Predicted"] / MAX_CAP).map(status_short)
+    return df
+
+
+def forecast_week(model, month: int, is_exam) -> pd.DataFrame:
+    """168-row table (7 days × 24 hours): Day, Hour, Time, Predicted, Status."""
+    day_num = np.repeat(np.arange(7), 24)
+    hour    = np.tile(np.arange(24), 7)
+    mean, _, _ = predict_range(model, build_features(hour, month, day_num, int(is_exam)))
+    df = pd.DataFrame({"Day": [DAY_ORDER[d] for d in day_num], "Hour": hour,
+                       "Predicted": mean})
+    df.insert(2, "Time", df["Hour"].map(fmt_hour))
+    df["Status"] = (df["Predicted"] / MAX_CAP).map(status_short)
+    return df
+
+
+def open_hours(df: pd.DataFrame) -> pd.DataFrame:
+    """Keep only rows inside the library's study hours."""
+    return df[(df["Hour"] >= OPEN_HOUR) & (df["Hour"] < CLOSE_HOUR)]

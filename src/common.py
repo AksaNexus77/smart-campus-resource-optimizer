@@ -8,6 +8,7 @@ engineering and prediction helpers are defined ONCE and can never drift apart.
 """
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -54,14 +55,27 @@ STATUS_LEVELS = [
 ]
 
 
-def _level(pct: float):
+def validate_month(month: int) -> None:
+    """Raise ValueError when a calendar month is outside 1..12."""
+    if not 1 <= int(month) <= 12:
+        raise ValueError(f"month must be between 1 and 12, got {month!r}")
+
+
+def validate_day_inputs(month: int, day_num: int) -> None:
+    """Raise ValueError when month or weekday index is outside calendar bounds."""
+    validate_month(month)
+    if not 0 <= int(day_num) <= 6:
+        raise ValueError(f"day_num must be between 0 (Monday) and 6 (Sunday), got {day_num!r}")
+
+
+def _level(pct: float) -> tuple[float, str, str, str, str]:
     for level in STATUS_LEVELS:
         if pct < level[0]:
             return level
     return STATUS_LEVELS[-1]
 
 
-def status_for(pct: float):
+def status_for(pct: float) -> tuple[str, str]:
     """Occupancy fraction (0-1) -> (long label, colour)."""
     _, _, icon, label, color = _level(pct)
     return f"{icon}  {label}", color
@@ -74,10 +88,11 @@ def status_short(pct: float) -> str:
 
 
 def fmt_hour(h: int) -> str:
+    """Format an hour number as HH:00."""
     return f"{int(h):02d}:00"
 
 
-def build_features(hour, month, day_num, is_exam) -> pd.DataFrame:
+def build_features(hour: Any, month: Any, day_num: Any, is_exam: Any) -> pd.DataFrame:
     """Turn raw inputs (scalars or arrays) into the model's feature table.
 
     Used by train_model.py AND app.py -> no training/serving mismatch.
@@ -103,7 +118,7 @@ def build_features(hour, month, day_num, is_exam) -> pd.DataFrame:
 
 
 # ── Prediction helpers (used by the app and the tests) ────────────────────────
-def predict_range(model, X: pd.DataFrame, low: float = 10, high: float = 90):
+def predict_range(model: Any, X: pd.DataFrame, low: float = 10, high: float = 90) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Mean prediction plus a low/high band from the spread of the forest's trees.
 
     Returns three integer arrays clipped to 0..MAX_CAP. The band shows how much
@@ -111,14 +126,18 @@ def predict_range(model, X: pd.DataFrame, low: float = 10, high: float = 90):
     """
     arr = X[FEATURES].to_numpy()
     per_tree = np.stack([tree.predict(arr) for tree in model.estimators_])
-    clip = lambda a: np.clip(np.rint(a), 0, MAX_CAP).astype(int)
+
+    def clip(values: np.ndarray) -> np.ndarray:
+        return np.clip(np.rint(values), 0, MAX_CAP).astype(int)
+
     return (clip(per_tree.mean(axis=0)),
             clip(np.percentile(per_tree, low, axis=0)),
             clip(np.percentile(per_tree, high, axis=0)))
 
 
-def forecast_day(model, day_num: int, month: int, is_exam) -> pd.DataFrame:
+def forecast_day(model: Any, day_num: int, month: int, is_exam: Any) -> pd.DataFrame:
     """24-row forecast table for one day: Hour, Time, Predicted, Low, High, Percent, Status."""
+    validate_day_inputs(month, day_num)
     hours = np.arange(24)
     mean, lo, hi = predict_range(model, build_features(hours, month, day_num, int(is_exam)))
     df = pd.DataFrame({"Hour": hours, "Predicted": mean, "Low": lo, "High": hi})
@@ -128,8 +147,9 @@ def forecast_day(model, day_num: int, month: int, is_exam) -> pd.DataFrame:
     return df
 
 
-def forecast_week(model, month: int, is_exam) -> pd.DataFrame:
+def forecast_week(model: Any, month: int, is_exam: Any) -> pd.DataFrame:
     """168-row table (7 days × 24 hours): Day, Hour, Time, Predicted, Status."""
+    validate_month(month)
     day_num = np.repeat(np.arange(7), 24)
     hour    = np.tile(np.arange(24), 7)
     mean, _, _ = predict_range(model, build_features(hour, month, day_num, int(is_exam)))

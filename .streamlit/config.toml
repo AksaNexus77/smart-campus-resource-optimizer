@@ -1,4 +1,4 @@
-# The app's charts are drawn for a dark background, so force the dark theme.
+# Accent colour only — the app works in BOTH light and dark themes
+# (choose from the Streamlit menu ⋮ → Settings → Theme).
 [theme]
-base = "dark"
 primaryColor = "#00C49A"

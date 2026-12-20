@@ -1,8 +1,13 @@
-pandas
-numpy
-matplotlib
-seaborn
-scikit-learn
-joblib
+# Core data and ML stack
+numpy>=1.26
+pandas>=2.2
+scikit-learn>=1.4
+joblib>=1.3
+
+# Visualisation
+matplotlib>=3.8
+seaborn>=0.13
 altair>=5
+
+# Web application
 streamlit>=1.40

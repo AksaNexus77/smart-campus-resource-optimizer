@@ -12,11 +12,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from common import EXAM_MONTHS, open_hours
+from common import EXAM_MONTHS, MAX_CAP, open_hours
 
 OCCUPANCY = "Library_Occupancy"
 SLOT_COLUMNS = ["Time", "Predicted", "Status"]
 BEST_SLOT_COLUMNS = ["Day", "Time", "Predicted", "Status"]
+QUALITY_COLUMNS = ["Timestamp", "Day_of_Week", "Hour", "Month", "Is_Exam_Week", OCCUPANCY]
 
 
 def _require_columns(df: pd.DataFrame, columns: Iterable[str], name: str = "dataframe") -> None:
@@ -48,6 +49,32 @@ def dataset_summary(df: pd.DataFrame, occ: str = OCCUPANCY) -> dict[str, Any]:
         "normal_average": normal_avg,
         "exam_delta": exam_avg - normal_avg,
         "exam_boost_pct": (exam_avg / normal_avg - 1) * 100 if normal_avg else float("nan"),
+    }
+
+
+def data_quality_summary(df: pd.DataFrame, occ: str = OCCUPANCY) -> dict[str, Any]:
+    """Return lightweight data-quality checks used by the Insights tab."""
+    _require_columns(df, QUALITY_COLUMNS)
+    if df.empty:
+        raise ValueError("cannot assess an empty dataset")
+
+    timestamps = pd.to_datetime(df["Timestamp"], errors="coerce")
+    occupancy = df[occ].dropna()
+    counts = {
+        "missing_values": int(df[QUALITY_COLUMNS].isna().sum().sum()),
+        "invalid_timestamps": int(timestamps.isna().sum()),
+        "duplicate_timestamps": int(timestamps.duplicated().sum()),
+        "invalid_hours": int((~df["Hour"].between(0, 23)).sum()),
+        "invalid_months": int((~df["Month"].between(1, 12)).sum()),
+        "out_of_range": int((~occupancy.between(0, MAX_CAP)).sum()),
+    }
+    issues = [name for name, count in counts.items() if count]
+    return {
+        "rows": int(len(df)),
+        "months_covered": int(df["Month"].nunique()),
+        **counts,
+        "issues": issues,
+        "passed": not issues,
     }
 
 

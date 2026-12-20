@@ -20,7 +20,7 @@ import charts
 from common import (CLOSE_HOUR, DATA_PATH, DAY_ORDER, EXAM_MONTHS, FEATURES,
                     FIGURES_DIR, MAX_CAP, MODEL_PATH, OPEN_HOUR, TIMEZONE,
                     VERSION, fmt_hour, forecast_day, forecast_week, open_hours,
-                    status_for)
+                    status_for, validate_model_payload)
 
 st.set_page_config(page_title="Smart campus resource optimizer",
                    page_icon=":material/library_books:",
@@ -61,18 +61,18 @@ st.title("Smart campus resource optimizer", icon=":material/library_books:")
 st.caption("Find the best time to study — predicted library occupancy, hour by hour.")
 
 try:
-    payload = load_model()
+    payload = validate_model_payload(load_model())
 except FileNotFoundError:
     st.error("⚠️  `models/model.pkl` not found. Run `python src/generate_data.py` then "
              "`python src/train_model.py` first, then restart the app.")
     st.stop()
-
-model   = payload["model"]
-metrics = payload.get("metrics", {})
-if payload.get("features") != FEATURES:
-    st.error("⚠️  `models/model.pkl` was trained with a different feature list. "
-             "Run `python src/train_model.py` again.")
+except ValueError as exc:
+    st.error(f"⚠️  `models/model.pkl` cannot be used: {exc}.")
     st.stop()
+
+model     = payload["model"]
+metrics   = payload["metrics"]
+metadata  = payload.get("metadata") or {}
 sig = MODEL_PATH.stat().st_mtime            # busts the cache when the model is retrained
 
 # ── Sidebar ────────────────────────────────────────────────────────────────────

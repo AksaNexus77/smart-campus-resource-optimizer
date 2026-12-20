@@ -50,7 +50,7 @@ def generate(days: int = DAYS, seed: int = SEED, noise: float = NOISE_STD) -> pd
 
     timestamps = pd.date_range(start=START_DATE, periods=days * 24, freq="h")
     hour    = timestamps.hour.to_numpy()
-    dow     = timestamps.dayofweek.to_numpy()          # 0 = Monday
+    dow     = timestamps.day_of_week.to_numpy()        # 0 = Monday
     month   = timestamps.month.to_numpy()
     is_exam = np.isin(month, list(EXAM_MONTHS)).astype(int)
 

@@ -335,5 +335,5 @@ with tab_about:
                 "- Public holidays and special events are not modelled.")
 
 st.divider()
-st.caption(f"v{VERSION} · Built for IEEE AWKUM · KPIT Python & Scikit-Learn Course · "
+st.caption(f"v{VERSION} · KPIT Python & Scikit-Learn Course · "
            "RandomForestRegressor · #SmartCampus")

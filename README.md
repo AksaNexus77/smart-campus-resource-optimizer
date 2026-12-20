@@ -1,7 +1,7 @@
 # 📚 Smart Campus Resource Optimizer  ·  v3.0
 
 > **AI-powered library occupancy predictor** built with Python, Scikit-Learn & Streamlit.
-> Developed as part of the **KPIT Python & Data Science Course** at **IEEE AWKUM**.
+> Developed as part of the **KPIT Python & Data Science Course**.
 
 Pick a date and hour and instantly see how busy the campus library will be — then find the quietest time to study.
 
@@ -149,8 +149,8 @@ The data has ±5 % (≈15 people) random noise by design, so an RMSE near 15 is 
 
 ## 🏷️ Tags
 
-`#Python` `#MachineLearning` `#Streamlit` `#ScikitLearn` `#Altair` `#KPIT` `#IEEEAWKUM` `#SmartCampus` `#DataScience`
+`#Python` `#MachineLearning` `#Streamlit` `#ScikitLearn` `#Altair` `#KPIT` `#SmartCampus` `#DataScience`
 
 ---
 
-*Built by Akbar Ali · IEEE AWKUM Member · KPIT Python & AI Course*
+*Built by Akbar Ali · KPIT Python & AI Course*

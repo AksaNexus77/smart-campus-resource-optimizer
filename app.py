@@ -10,12 +10,12 @@ from datetime import datetime
 from pathlib import Path
 
 import joblib
-import numpy as np
 import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
+import analytics
 import charts
 from common import (CLOSE_HOUR, DATA_PATH, DAY_ORDER, EXAM_MONTHS, FEATURES,
                     FIGURES_DIR, MAX_CAP, MODEL_PATH, OPEN_HOUR, TIMEZONE,
@@ -112,7 +112,7 @@ pct  = pred / MAX_CAP
 label, _ = status_for(pct)
 prev = int(fc.Predicted.iloc[(hour - 1) % 24])
 study = open_hours(fc)
-quiet = study.loc[study.Predicted.idxmin()]
+quiet = analytics.quietest_hours(fc, 1).iloc[0]
 
 tab_pred, tab_plan, tab_cmp, tab_ins, tab_about = st.tabs(
     [":material/online_prediction: Prediction",
@@ -149,8 +149,8 @@ with tab_pred:
         later = study[(study.Hour > hour) & (study.Predicted / MAX_CAP < 0.70)]
         tip = (f" It should ease around **{later.iloc[0].Time}** (~{int(later.iloc[0].Predicted)} people)."
                if len(later) else "")
-        msg = (f"{label.split('  ', 1)[1]}. Quietest study hour today: **{quiet.Time}** "
-               f"(~{int(quiet.Predicted)} people).{tip}")
+        msg = (f"{label.split('  ', 1)[1]}. Quietest study hour today: **{quiet['Time']}** "
+               f"(~{int(quiet['Predicted'])} people).{tip}")
         if pct < 0.90:
             st.warning(msg, icon=":material/warning:")
         else:
@@ -167,19 +167,18 @@ with tab_pred:
 
     # Best / busiest times
     c1, c2 = st.columns(2, gap="large")
-    cols = {"Time": "Time", "Predicted": "People", "Status": "Status"}
     with c1:
         st.subheader(f"Quietest hours ({fmt_hour(OPEN_HOUR)}–{fmt_hour(CLOSE_HOUR)})",
                      icon=":material/eco:")
         st.dataframe(
-            study.nsmallest(3, "Predicted")[list(cols)].rename(columns=cols),
+            analytics.quietest_hours(fc, 3).rename(columns={"Predicted": "People"}),
             hide_index=True,
             alt="Three quietest study hours",
         )
     with c2:
         st.subheader("Busiest hours", icon=":material/local_fire_department:")
         st.dataframe(
-            study.nlargest(3, "Predicted")[list(cols)].rename(columns=cols),
+            analytics.busiest_hours(fc, 3).rename(columns={"Predicted": "People"}),
             hide_index=True,
             alt="Three busiest study hours",
         )
@@ -202,9 +201,8 @@ with tab_plan:
 
     st.subheader("Best slots to study this week", icon=":material/eco:")
     days_pick = st.multiselect("Days you can study", DAY_ORDER, default=DAY_ORDER[:5])
-    best = open_hours(grid[grid.Day.isin(days_pick)])
+    best = analytics.best_slots(grid, days_pick, limit=8)
     if len(best):
-        best = best.nsmallest(8, "Predicted")[["Day", "Time", "Predicted", "Status"]]
         st.dataframe(
             best.rename(columns={"Predicted": "People"}),
             hide_index=True,
@@ -248,38 +246,27 @@ with tab_ins:
     if data is None:
         st.info("`data/campus_library_data.csv` not found — run `python src/generate_data.py` to see insights.")
     else:
-        occ = "Library_Occupancy"
-        slot = data.groupby(["Day_of_Week", "Hour"])[occ].mean()
-        peak_day, peak_hour = slot.idxmax()
-        exam_avg, norm_avg = (data[data.Is_Exam_Week == f][occ].mean() for f in (1, 0))
+        summary = analytics.dataset_summary(data)
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Records", f"{len(data):,}", border=True)
-        k2.metric("Average occupancy", f"{data[occ].mean():.0f}", border=True)
-        k3.metric("Busiest slot", f"{peak_day[:3]} {fmt_hour(peak_hour)}", f"{slot.max():.0f} avg", border=True)
-        k4.metric("Exam boost", f"+{(exam_avg / norm_avg - 1) * 100:.0f}%", f"{exam_avg - norm_avg:+.0f} people",
-                  border=True)
+        k1.metric("Records", f"{summary['records']:,}", border=True)
+        k2.metric("Average occupancy", f"{summary['average_occupancy']:.0f}", border=True)
+        k3.metric("Busiest slot",
+                  f"{summary['peak_day'][:3]} {fmt_hour(summary['peak_hour'])}",
+                  f"{summary['peak_average']:.0f} avg", border=True)
+        k4.metric("Exam boost", f"+{summary['exam_boost_pct']:.0f}%",
+                  f"{summary['exam_delta']:+.0f} people", border=True)
 
         g1, g2 = st.columns(2, gap="large")
         with g1:
             st.subheader("Weekday vs weekend, by hour")
-            wk = data.assign(
-                Type=np.where(
-                    data.Timestamp.dt.day_of_week < 5,
-                    "Weekday",
-                    "Weekend",
-                )
-            )
-            wk = wk.groupby(["Type", "Hour"])[occ].mean().reset_index()
             st.altair_chart(
-                charts.weekday_weekend(wk),
+                charts.weekday_weekend(analytics.weekday_weekend(data)),
                 alt="Average weekday and weekend occupancy by hour",
             )
         with g2:
             st.subheader("Average occupancy per month")
-            mo = data.groupby("Month")[occ].mean().reset_index()
-            mo["Exam"] = mo.Month.isin(EXAM_MONTHS).map({True: "Exam", False: "Normal"})
             st.altair_chart(
-                charts.monthly_bars(mo),
+                charts.monthly_bars(analytics.monthly_summary(data)),
                 alt="Average library occupancy by month, grouped by exam period",
             )
 

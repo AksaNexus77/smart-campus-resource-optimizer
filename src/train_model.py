@@ -13,7 +13,9 @@ Steps:
 Run:  python src/train_model.py   (needs data/campus_library_data.csv)
 """
 
+from datetime import datetime, timezone
 from pathlib import Path
+import platform
 from typing import Any
 
 import joblib
@@ -22,12 +24,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import sklearn
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import TimeSeriesSplit, train_test_split
 
 from common import (DATA_PATH, DAY_MAP, FEATURES, FIGURES_DIR, MODEL_DIR,
-                    MODEL_PATH, SEED, TARGET, build_features)
+                    MODEL_PATH, MODEL_SCHEMA_VERSION, SEED, TARGET, VERSION,
+                    build_features, dataset_fingerprint)
 
 RF_PARAMS: dict[str, Any] = {
     "n_estimators": 100,
@@ -113,13 +117,40 @@ def cross_validate_time_series(
     }
 
 
+def build_metadata(
+    df: pd.DataFrame | None = None, data_path: Path = DATA_PATH
+) -> dict[str, Any]:
+    """Describe how the artifact was produced so runs can be audited later."""
+    data_path = Path(data_path)
+    return {
+        "schema_version": MODEL_SCHEMA_VERSION,
+        "app_version": VERSION,
+        "trained_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "dataset_file": data_path.name,
+        "dataset_sha256": dataset_fingerprint(data_path) if data_path.exists() else None,
+        "dataset_rows": int(len(df)) if df is not None else None,
+        "sklearn_version": sklearn.__version__,
+        "python_version": platform.python_version(),
+        "seed": SEED,
+        "rf_params": dict(RF_PARAMS),
+    }
+
+
 def save_model(
-    model: RandomForestRegressor, metrics: dict[str, Any], path: Path = MODEL_PATH
+    model: RandomForestRegressor,
+    metrics: dict[str, Any],
+    path: Path = MODEL_PATH,
+    metadata: dict[str, Any] | None = None,
 ) -> Path:
-    """Persist the model, feature schema and metrics in a compressed artifact."""
+    """Persist the model, feature schema, metrics and metadata in a compressed artifact."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"model": model, "features": FEATURES, "metrics": metrics}
+    payload = {
+        "model": model,
+        "features": FEATURES,
+        "metrics": metrics,
+        "metadata": metadata if metadata is not None else build_metadata(),
+    }
     joblib.dump(payload, path, compress=3)
     return path
 
@@ -214,8 +245,10 @@ def main() -> int:
         "time_split": time_split,
         "cv": cv,
     }
-    path = save_model(model, metrics)
+    metadata = build_metadata(df)
+    path = save_model(model, metrics, metadata=metadata)
     print(f"\n✅  Model saved: {path.name} ({path.stat().st_size / 1024:.0f} KB)")
+    print(f"    Dataset SHA-256: {metadata['dataset_sha256'][:16]}…")
 
     plot_feature_importances(model)
     plot_actual_vs_predicted(y_test, y_pred)

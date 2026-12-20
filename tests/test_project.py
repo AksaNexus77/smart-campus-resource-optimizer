@@ -3,10 +3,10 @@ Smart Campus Resource Optimizer
 Project self-check  —  run:  python tests/test_project.py
 -------------------------------------------------------
 Verifies that every file is connected and consistent:
-  * src/common.py helpers behave
-  * data CSV, model.pkl and the feature list agree
-  * predictions are sensible
-  * the Streamlit app starts and every control works (needs `streamlit`)
+  * src/common.py helpers, validation and model-artifact checks behave
+  * data CSV, model.pkl, lineage metadata and the feature list agree
+  * analytics helpers and chart builders return sensible results
+  * the Streamlit app starts, every control works and downloads render
 """
 
 import itertools
@@ -22,9 +22,12 @@ import joblib
 import numpy as np
 import pandas as pd
 
+import analytics
+import charts
 from common import (DAY_ORDER, DATA_PATH, EXAM_MONTHS, FEATURES, MAX_CAP,
-                    MODEL_PATH, build_features, forecast_day, forecast_week,
-                    predict_range, status_for, status_short)
+                    MODEL_PATH, build_features, dataset_fingerprint, forecast_day,
+                    forecast_week, predict_range, status_for, status_short,
+                    validate_model_payload)
 
 passed = 0
 
@@ -57,6 +60,14 @@ payload = joblib.load(MODEL_PATH)
 model = payload["model"]
 check("model.pkl feature list == common.FEATURES", payload["features"] == FEATURES)
 check("model.pkl stores metrics", {"mae", "rmse", "r2"} <= set(payload["metrics"]))
+check("model artifact passes schema validation", validate_model_payload(payload) is payload)
+check("model artifact stores lineage metadata",
+      {"schema_version", "dataset_sha256", "dataset_rows"} <= set(payload.get("metadata", {})))
+check("model metadata matches dataset rows", payload["metadata"]["dataset_rows"] == len(df))
+check("model metadata dataset hash matches CSV",
+      payload["metadata"]["dataset_sha256"] == dataset_fingerprint())
+check("model stores hold-out and cross-validation metrics",
+      {"time_split", "cv"} <= set(payload["metrics"]))
 
 # ── predictions ────────────────────────────────────────────────────────────────
 mean, lo, hi = predict_range(model, build_features(np.arange(24), 3, 2, 0))
@@ -72,12 +83,39 @@ check("exam period is busier than normal",
 check("weekend quieter than weekday", week[week.Day == "Sunday"].Predicted.mean()
       < week[week.Day == "Wednesday"].Predicted.mean())
 
+
+def raises_value_error(call):
+    try:
+        call()
+    except ValueError:
+        return True
+    return False
+
+
+check("invalid calendar inputs are rejected",
+      raises_value_error(lambda: forecast_day(model, 7, 5, 0)))
+
+# ── analytics.py ───────────────────────────────────────────────────────────────
+data = pd.read_csv(DATA_PATH, parse_dates=["Timestamp"])
+summary = analytics.dataset_summary(data)
+check("analytics summary matches dataset",
+      summary["records"] == len(df) and summary["peak_day"] == "Wednesday"
+      and summary["peak_hour"] == 15)
+check("dataset passes analytics quality checks", analytics.data_quality_summary(data)["passed"])
+slots = analytics.best_slots(week, DAY_ORDER[:5], limit=8)
+check("best-slot planner returns 8 sorted study slots",
+      len(slots) == 8 and slots["Predicted"].is_monotonic_increasing
+      and slots["Time"].between("08:00", "21:00").all())
+
 # ── charts.py ──────────────────────────────────────────────────────────────────
-import charts
 fc = forecast_day(model, 2, 5, 1)
 both = pd.concat([fc.assign(Series="Exam"), forecast_day(model, 2, 5, 0).assign(Series="Normal")])
+importance = pd.DataFrame({"Feature": FEATURES, "Importance": model.feature_importances_})
 built = [charts.forecast_chart(fc, 15), charts.week_heatmap(week, "Wednesday", 15),
-         charts.exam_vs_normal(both), charts.days_compare(fc.assign(Day="Wednesday"))]
+         charts.exam_vs_normal(both), charts.days_compare(fc.assign(Day="Wednesday")),
+         charts.weekday_weekend(analytics.weekday_weekend(data)),
+         charts.monthly_bars(analytics.monthly_summary(data)),
+         charts.importance_bars(importance)]
 check("all chart builders produce valid Altair specs", all(c.to_dict() for c in built))
 
 # ── the Streamlit app ──────────────────────────────────────────────────────────
@@ -89,6 +127,9 @@ else:
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
     check("app starts without errors", not at.exception and not at.error)
     check("app shows 5 tabs", len(at.tabs) == 5)
+    check("app offers forecast and study-plan downloads", len(at.get("download_button")) == 2)
+    check("app shows data quality confirmation",
+          any("Data quality checks passed" in note.value for note in at.success))
     combos = list(itertools.product([date(2024, 5, 15), date(2024, 7, 21), date(2024, 12, 2)], (0, 14, 23)))
     bad = 0
     for d, h in combos:

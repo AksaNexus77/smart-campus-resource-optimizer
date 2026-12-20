@@ -10,17 +10,17 @@ from datetime import datetime
 from pathlib import Path
 
 import joblib
-import numpy as np
 import pandas as pd
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
+import analytics
 import charts
 from common import (CLOSE_HOUR, DATA_PATH, DAY_ORDER, EXAM_MONTHS, FEATURES,
                     FIGURES_DIR, MAX_CAP, MODEL_PATH, OPEN_HOUR, TIMEZONE,
                     VERSION, fmt_hour, forecast_day, forecast_week, open_hours,
-                    status_for)
+                    status_for, validate_model_payload)
 
 st.set_page_config(page_title="Smart campus resource optimizer",
                    page_icon=":material/library_books:",
@@ -61,18 +61,18 @@ st.title("Smart campus resource optimizer", icon=":material/library_books:")
 st.caption("Find the best time to study — predicted library occupancy, hour by hour.")
 
 try:
-    payload = load_model()
+    payload = validate_model_payload(load_model())
 except FileNotFoundError:
     st.error("⚠️  `models/model.pkl` not found. Run `python src/generate_data.py` then "
              "`python src/train_model.py` first, then restart the app.")
     st.stop()
-
-model   = payload["model"]
-metrics = payload.get("metrics", {})
-if payload.get("features") != FEATURES:
-    st.error("⚠️  `models/model.pkl` was trained with a different feature list. "
-             "Run `python src/train_model.py` again.")
+except ValueError as exc:
+    st.error(f"⚠️  `models/model.pkl` cannot be used: {exc}.")
     st.stop()
+
+model     = payload["model"]
+metrics   = payload["metrics"]
+metadata  = payload.get("metadata") or {}
 sig = MODEL_PATH.stat().st_mtime            # busts the cache when the model is retrained
 
 # ── Sidebar ────────────────────────────────────────────────────────────────────
@@ -112,7 +112,7 @@ pct  = pred / MAX_CAP
 label, _ = status_for(pct)
 prev = int(fc.Predicted.iloc[(hour - 1) % 24])
 study = open_hours(fc)
-quiet = study.loc[study.Predicted.idxmin()]
+quiet = analytics.quietest_hours(fc, 1).iloc[0]
 
 tab_pred, tab_plan, tab_cmp, tab_ins, tab_about = st.tabs(
     [":material/online_prediction: Prediction",
@@ -149,8 +149,8 @@ with tab_pred:
         later = study[(study.Hour > hour) & (study.Predicted / MAX_CAP < 0.70)]
         tip = (f" It should ease around **{later.iloc[0].Time}** (~{int(later.iloc[0].Predicted)} people)."
                if len(later) else "")
-        msg = (f"{label.split('  ', 1)[1]}. Quietest study hour today: **{quiet.Time}** "
-               f"(~{int(quiet.Predicted)} people).{tip}")
+        msg = (f"{label.split('  ', 1)[1]}. Quietest study hour today: **{quiet['Time']}** "
+               f"(~{int(quiet['Predicted'])} people).{tip}")
         if pct < 0.90:
             st.warning(msg, icon=":material/warning:")
         else:
@@ -167,19 +167,18 @@ with tab_pred:
 
     # Best / busiest times
     c1, c2 = st.columns(2, gap="large")
-    cols = {"Time": "Time", "Predicted": "People", "Status": "Status"}
     with c1:
         st.subheader(f"Quietest hours ({fmt_hour(OPEN_HOUR)}–{fmt_hour(CLOSE_HOUR)})",
                      icon=":material/eco:")
         st.dataframe(
-            study.nsmallest(3, "Predicted")[list(cols)].rename(columns=cols),
+            analytics.quietest_hours(fc, 3).rename(columns={"Predicted": "People"}),
             hide_index=True,
             alt="Three quietest study hours",
         )
     with c2:
         st.subheader("Busiest hours", icon=":material/local_fire_department:")
         st.dataframe(
-            study.nlargest(3, "Predicted")[list(cols)].rename(columns=cols),
+            analytics.busiest_hours(fc, 3).rename(columns={"Predicted": "People"}),
             hide_index=True,
             alt="Three busiest study hours",
         )
@@ -202,13 +201,21 @@ with tab_plan:
 
     st.subheader("Best slots to study this week", icon=":material/eco:")
     days_pick = st.multiselect("Days you can study", DAY_ORDER, default=DAY_ORDER[:5])
-    best = open_hours(grid[grid.Day.isin(days_pick)])
+    best = analytics.best_slots(grid, days_pick, limit=8)
     if len(best):
-        best = best.nsmallest(8, "Predicted")[["Day", "Time", "Predicted", "Status"]]
         st.dataframe(
             best.rename(columns={"Predicted": "People"}),
             hide_index=True,
             alt="Eight best study slots for selected days",
+        )
+        exam_suffix = "exam" if is_exam else "normal"
+        st.download_button(
+            "Download study plan (CSV)",
+            best[["Day", "Time", "Predicted", "Status"]].to_csv(index=False),
+            file_name=f"study_plan_month{month:02d}_{exam_suffix}.csv",
+            mime="text/csv",
+            icon=":material/download:",
+            key="download_plan",
         )
     else:
         st.info("Pick at least one day.")
@@ -248,38 +255,40 @@ with tab_ins:
     if data is None:
         st.info("`data/campus_library_data.csv` not found — run `python src/generate_data.py` to see insights.")
     else:
-        occ = "Library_Occupancy"
-        slot = data.groupby(["Day_of_Week", "Hour"])[occ].mean()
-        peak_day, peak_hour = slot.idxmax()
-        exam_avg, norm_avg = (data[data.Is_Exam_Week == f][occ].mean() for f in (1, 0))
+        summary = analytics.dataset_summary(data)
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Records", f"{len(data):,}", border=True)
-        k2.metric("Average occupancy", f"{data[occ].mean():.0f}", border=True)
-        k3.metric("Busiest slot", f"{peak_day[:3]} {fmt_hour(peak_hour)}", f"{slot.max():.0f} avg", border=True)
-        k4.metric("Exam boost", f"+{(exam_avg / norm_avg - 1) * 100:.0f}%", f"{exam_avg - norm_avg:+.0f} people",
-                  border=True)
+        k1.metric("Records", f"{summary['records']:,}", border=True)
+        k2.metric("Average occupancy", f"{summary['average_occupancy']:.0f}", border=True)
+        k3.metric("Busiest slot",
+                  f"{summary['peak_day'][:3]} {fmt_hour(summary['peak_hour'])}",
+                  f"{summary['peak_average']:.0f} avg", border=True)
+        k4.metric("Exam boost", f"+{summary['exam_boost_pct']:.0f}%",
+                  f"{summary['exam_delta']:+.0f} people", border=True)
+
+        quality = analytics.data_quality_summary(data)
+        if quality["passed"]:
+            st.success(
+                f"Data quality checks passed — {quality['rows']:,} hourly rows across "
+                f"{quality['months_covered']} months, no missing, duplicate or out-of-range records.",
+                icon=":material/verified:",
+            )
+        else:
+            details = ", ".join(
+                f"{name.replace('_', ' ')} ({quality[name]})" for name in quality["issues"]
+            )
+            st.warning(f"Data quality issues detected: {details}.", icon=":material/warning:")
 
         g1, g2 = st.columns(2, gap="large")
         with g1:
             st.subheader("Weekday vs weekend, by hour")
-            wk = data.assign(
-                Type=np.where(
-                    data.Timestamp.dt.day_of_week < 5,
-                    "Weekday",
-                    "Weekend",
-                )
-            )
-            wk = wk.groupby(["Type", "Hour"])[occ].mean().reset_index()
             st.altair_chart(
-                charts.weekday_weekend(wk),
+                charts.weekday_weekend(analytics.weekday_weekend(data)),
                 alt="Average weekday and weekend occupancy by hour",
             )
         with g2:
             st.subheader("Average occupancy per month")
-            mo = data.groupby("Month")[occ].mean().reset_index()
-            mo["Exam"] = mo.Month.isin(EXAM_MONTHS).map({True: "Exam", False: "Normal"})
             st.altair_chart(
-                charts.monthly_bars(mo),
+                charts.monthly_bars(analytics.monthly_summary(data)),
                 alt="Average library occupancy by month, grouped by exam period",
             )
 
@@ -314,15 +323,34 @@ with tab_about:
     if metrics:
         st.subheader("Accuracy", icon=":material/track_changes:")
         ts = metrics.get("time_split")
+        cv = metrics.get("cv")
         rows = [{"Test": "Random 80/20 split", "MAE": metrics["mae"], "RMSE": metrics["rmse"], "R²": metrics["r2"]}]
         if ts:
             rows.append({"Test": "Chronological (last 20 % of dates)", "MAE": ts["mae"], "RMSE": ts["rmse"], "R²": ts["r2"]})
+        if cv:
+            rows.append({"Test": f"Time-series CV ({cv['folds']}-fold mean)",
+                         "MAE": cv["mae_mean"], "RMSE": cv["rmse_mean"], "R²": cv["r2_mean"]})
         st.dataframe(
             pd.DataFrame(rows).round(2),
             hide_index=True,
             alt="Model accuracy metrics",
         )
+        if cv:
+            st.caption(f"Cross-validation spread: MAE ±{cv['mae_std']:.2f} · "
+                       f"RMSE ±{cv['rmse_std']:.2f} · R² ±{cv['r2_std']:.4f}.")
         st.caption("The data has ±5 % (≈15 people) built-in noise, so an RMSE near 15 is close to the best possible.")
+        if metadata:
+            details = []
+            if metadata.get("trained_at_utc"):
+                details.append(f"trained {str(metadata['trained_at_utc'])[:10]}")
+            if metadata.get("sklearn_version"):
+                details.append(f"scikit-learn {metadata['sklearn_version']}")
+            if metadata.get("dataset_rows"):
+                details.append(f"{int(metadata['dataset_rows']):,} training rows")
+            if metadata.get("dataset_sha256"):
+                details.append(f"data SHA-256 {str(metadata['dataset_sha256'])[:12]}…")
+            if details:
+                st.caption("Model artifact: " + " · ".join(details))
     st.subheader("What the model pays attention to", icon=":material/query_stats:")
     imp = pd.DataFrame({"Feature": FEATURES, "Importance": model.feature_importances_}).sort_values("Importance", ascending=False)
     st.altair_chart(

@@ -1,4 +1,25 @@
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
 .venv/
+venv/
+
+# Test and tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Build artifacts
+build/
+dist/
+
+# Local secrets
+.streamlit/secrets.toml
+
+# Logs and OS files
+*.log
 .DS_Store
+Thumbs.db

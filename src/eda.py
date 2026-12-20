@@ -8,7 +8,7 @@ Generates 4 plots saved as PNG files:
   3. Box plot  — occupancy distribution per day of week
   4. Bar plot  — average occupancy per month (exam months highlighted)
 
-Run:  python eda.py   (needs campus_library_data.csv from generate_data.py)
+Run:  python src/eda.py   (needs data/campus_library_data.csv from src/generate_data.py)
 """
 
 import sys
@@ -20,17 +20,18 @@ import matplotlib.ticker as mticker
 import pandas as pd
 import seaborn as sns
 
-from common import BASE_DIR, DATA_PATH, DAY_ORDER, EXAM_MONTHS
+from common import DATA_PATH, DAY_ORDER, EXAM_MONTHS, FIGURES_DIR
 
 # ── Load data ──────────────────────────────────────────────────────────────────
 if not DATA_PATH.exists():
-    sys.exit("❌  campus_library_data.csv not found. Run `python generate_data.py` first.")
+    sys.exit("❌  data/campus_library_data.csv not found. Run `python src/generate_data.py` first.")
 
 df = pd.read_csv(DATA_PATH, parse_dates=["Timestamp"])
 print(f"✅  Loaded {len(df):,} rows")
 df["Day_of_Week"] = pd.Categorical(df["Day_of_Week"], categories=DAY_ORDER, ordered=True)
 
 sns.set_theme(style="darkgrid", palette="muted")
+FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Plot 1 — Heatmap: Hour × Day of Week
@@ -53,7 +54,7 @@ ax.set_xlabel("Hour of Day (24-hour)", fontsize=11)
 ax.set_ylabel("Day of Week", fontsize=11)
 ax.tick_params(axis="x", labelsize=8)
 plt.tight_layout()
-plt.savefig(BASE_DIR / "eda_heatmap.png", dpi=150)
+plt.savefig(FIGURES_DIR / "eda_heatmap.png", dpi=150)
 plt.close()
 print("✅  Saved: eda_heatmap.png")
 
@@ -82,7 +83,7 @@ ax.xaxis.set_major_locator(mticker.MultipleLocator(1))
 ax.legend(fontsize=11)
 ax.grid(True, alpha=0.4)
 plt.tight_layout()
-plt.savefig(BASE_DIR / "eda_exam_vs_normal.png", dpi=150)
+plt.savefig(FIGURES_DIR / "eda_exam_vs_normal.png", dpi=150)
 plt.close()
 print("✅  Saved: eda_exam_vs_normal.png")
 
@@ -100,7 +101,7 @@ ax.set_title("Occupancy Distribution by Day of Week",
 ax.set_xlabel("Day of Week", fontsize=11)
 ax.set_ylabel("Library Occupancy (people)", fontsize=11)
 plt.tight_layout()
-plt.savefig(BASE_DIR / "eda_boxplot.png", dpi=150)
+plt.savefig(FIGURES_DIR / "eda_boxplot.png", dpi=150)
 plt.close()
 print("✅  Saved: eda_boxplot.png")
 
@@ -120,7 +121,7 @@ ax.set_title("Average Occupancy per Month  (red = exam months)",
 ax.set_xlabel("Month", fontsize=11)
 ax.set_ylabel("Avg Occupancy (people)", fontsize=11)
 plt.tight_layout()
-plt.savefig(BASE_DIR / "eda_monthly.png", dpi=150)
+plt.savefig(FIGURES_DIR / "eda_monthly.png", dpi=150)
 plt.close()
 print("✅  Saved: eda_monthly.png")
 

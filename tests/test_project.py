@@ -1,9 +1,9 @@
 """
 Smart Campus Resource Optimizer
-Project self-check  —  run:  python test_project.py
-------------------------------------------------------
+Project self-check  —  run:  python tests/test_project.py
+-------------------------------------------------------
 Verifies that every file is connected and consistent:
-  * common.py helpers behave
+  * src/common.py helpers behave
   * data CSV, model.pkl and the feature list agree
   * predictions are sensible
   * the Streamlit app starts and every control works (needs `streamlit`)
@@ -12,7 +12,10 @@ Verifies that every file is connected and consistent:
 import itertools
 import sys
 from datetime import date
+from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 sys.stdout.reconfigure(encoding="utf-8")
 
 import joblib
@@ -83,7 +86,7 @@ try:
 except ImportError:
     print("⚠️   streamlit not installed — skipping app tests")
 else:
-    at = AppTest.from_file("app.py", default_timeout=90).run()
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=90).run()
     check("app starts without errors", not at.exception and not at.error)
     check("app shows 5 tabs", len(at.tabs) == 5)
     combos = list(itertools.product([date(2024, 5, 15), date(2024, 7, 21), date(2024, 12, 2)], (0, 14, 23)))

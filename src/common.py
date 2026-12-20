@@ -2,9 +2,9 @@
 Smart Campus Resource Optimizer
 Shared configuration + helpers  (v3)
 -------------------------------------
-Every script (generate_data.py, eda.py, train_model.py, app.py,
-test_project.py) imports from this file, so constants, feature engineering and
-prediction helpers are defined ONCE and can never drift apart.
+Every script (src/generate_data.py, src/eda.py, src/train_model.py,
+app.py, tests/test_project.py) imports from this file, so constants, feature
+engineering and prediction helpers are defined ONCE and can never drift apart.
 """
 
 from pathlib import Path
@@ -12,10 +12,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# ── Paths (always relative to this file, so scripts run from any folder) ──────
-BASE_DIR   = Path(__file__).resolve().parent
-DATA_PATH  = BASE_DIR / "campus_library_data.csv"
-MODEL_PATH = BASE_DIR / "model.pkl"
+# ── Paths (always relative to the project root, so scripts run from any folder)
+BASE_DIR    = Path(__file__).resolve().parent.parent
+DATA_DIR    = BASE_DIR / "data"
+MODEL_DIR   = BASE_DIR / "models"
+FIGURES_DIR = BASE_DIR / "figures"
+DATA_PATH   = DATA_DIR / "campus_library_data.csv"
+MODEL_PATH  = MODEL_DIR / "model.pkl"
 
 # ── Data settings ─────────────────────────────────────────────────────────────
 MAX_CAP     = 300            # library seats

@@ -8,8 +8,8 @@ Generates realistic library occupancy data with:
 - Day-of-week variation
 - Random noise (because real data is always messy!)
 
-Run:  python generate_data.py                 -> campus_library_data.csv
-      python generate_data.py --days 730 --seed 7 --noise 0.08   (optional)
+Run:  python src/generate_data.py                 -> data/campus_library_data.csv
+      python src/generate_data.py --days 730 --seed 7 --noise 0.08   (optional)
 """
 
 import argparse
@@ -67,6 +67,7 @@ if __name__ == "__main__":
     args = ap.parse_args()
 
     df = generate(args.days, args.seed, args.noise)
+    DATA_PATH.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(DATA_PATH, index=False)
 
     print("✅  Dataset generated:", DATA_PATH.name)

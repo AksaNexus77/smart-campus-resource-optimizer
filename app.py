@@ -5,17 +5,22 @@ Phase 4: Streamlit Web App
 Run with:  streamlit run app.py
 """
 
+import sys
 from datetime import datetime
+from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+
 import charts
-from common import (BASE_DIR, CLOSE_HOUR, DATA_PATH, DAY_ORDER, EXAM_MONTHS,
-                    FEATURES, MAX_CAP, MODEL_PATH, OPEN_HOUR, TIMEZONE, VERSION,
-                    fmt_hour, forecast_day, forecast_week, open_hours, status_for)
+from common import (CLOSE_HOUR, DATA_PATH, DAY_ORDER, EXAM_MONTHS, FEATURES,
+                    FIGURES_DIR, MAX_CAP, MODEL_PATH, OPEN_HOUR, TIMEZONE,
+                    VERSION, fmt_hour, forecast_day, forecast_week, open_hours,
+                    status_for)
 
 st.set_page_config(page_title="Smart campus resource optimizer",
                    page_icon=":material/library_books:",
@@ -58,15 +63,15 @@ st.caption("Find the best time to study — predicted library occupancy, hour by
 try:
     payload = load_model()
 except FileNotFoundError:
-    st.error("⚠️  `model.pkl` not found. Run `python generate_data.py` then "
-             "`python train_model.py` first, then restart the app.")
+    st.error("⚠️  `models/model.pkl` not found. Run `python src/generate_data.py` then "
+             "`python src/train_model.py` first, then restart the app.")
     st.stop()
 
 model   = payload["model"]
 metrics = payload.get("metrics", {})
 if payload.get("features") != FEATURES:
-    st.error("⚠️  `model.pkl` was trained with a different feature list. "
-             "Run `python train_model.py` again.")
+    st.error("⚠️  `models/model.pkl` was trained with a different feature list. "
+             "Run `python src/train_model.py` again.")
     st.stop()
 sig = MODEL_PATH.stat().st_mtime            # busts the cache when the model is retrained
 
@@ -241,7 +246,7 @@ with tab_cmp:
 with tab_ins:
     data = load_data()
     if data is None:
-        st.info("`campus_library_data.csv` not found — run `python generate_data.py` to see insights.")
+        st.info("`data/campus_library_data.csv` not found — run `python src/generate_data.py` to see insights.")
     else:
         occ = "Library_Occupancy"
         slot = data.groupby(["Day_of_Week", "Hour"])[occ].mean()
@@ -283,10 +288,10 @@ with tab_ins:
                     ("eda_boxplot.png", "Distribution per day"), ("eda_monthly.png", "Monthly average")]
             img_cols = st.columns(2)
             for i, (name, cap) in enumerate(imgs):
-                if (BASE_DIR / name).exists():
+                if (FIGURES_DIR / name).exists():
                     with img_cols[i % 2]:
                         st.image(
-                            str(BASE_DIR / name),
+                            str(FIGURES_DIR / name),
                             caption=cap,
                             alt=f"Static chart: {cap}",
                             width="stretch",

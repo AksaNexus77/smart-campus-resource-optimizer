@@ -10,7 +10,7 @@ Steps:
   5. Save model + metrics -> model.pkl
   6. Plot feature importances + actual vs predicted
 
-Run:  python train_model.py   (needs campus_library_data.csv)
+Run:  python src/train_model.py   (needs data/campus_library_data.csv)
 """
 
 import sys
@@ -27,12 +27,12 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import train_test_split
 
-from common import (BASE_DIR, DATA_PATH, DAY_MAP, FEATURES, MODEL_PATH, SEED,
-                    TARGET, build_features)
+from common import (DATA_PATH, DAY_MAP, FEATURES, FIGURES_DIR, MODEL_DIR,
+                    MODEL_PATH, SEED, TARGET, build_features)
 
 # ── 1. Load data ───────────────────────────────────────────────────────────────
 if not DATA_PATH.exists():
-    sys.exit("❌  campus_library_data.csv not found. Run `python generate_data.py` first.")
+    sys.exit("❌  data/campus_library_data.csv not found. Run `python src/generate_data.py` first.")
 
 df = pd.read_csv(DATA_PATH, parse_dates=["Timestamp"])
 print(f"✅  Loaded {len(df):,} rows")
@@ -82,6 +82,8 @@ print("\n── Chronological hold-out (last 20 % of dates) ──────�
 print(f"  MAE {t_mae:.2f}  |  RMSE {t_rmse:.2f}  |  R² {t_r2:.4f}")
 
 # ── 6. Save model (compressed) + metrics for the app ───────────────────────────
+MODEL_DIR.mkdir(parents=True, exist_ok=True)
+FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 joblib.dump(
     {"model": model, "features": FEATURES,
      "metrics": {"mae": float(mae), "rmse": rmse, "r2": float(r2),
@@ -102,7 +104,7 @@ ax.set_xlabel("Importance Score", fontsize=11)
 for spine in ax.spines.values():
     spine.set_visible(False)
 plt.tight_layout()
-plt.savefig(BASE_DIR / "feature_importances.png", dpi=150)
+plt.savefig(FIGURES_DIR / "feature_importances.png", dpi=150)
 plt.close()
 print("✅  Saved: feature_importances.png")
 
@@ -118,6 +120,6 @@ ax.set_ylabel("Library Occupancy", fontsize=11)
 ax.legend(fontsize=11)
 ax.grid(True, alpha=0.3)
 plt.tight_layout()
-plt.savefig(BASE_DIR / "actual_vs_predicted.png", dpi=150)
+plt.savefig(FIGURES_DIR / "actual_vs_predicted.png", dpi=150)
 plt.close()
 print("✅  Saved: actual_vs_predicted.png")

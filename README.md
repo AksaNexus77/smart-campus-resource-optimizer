@@ -17,7 +17,7 @@ Pick a date and hour and instantly see how busy the campus library will be — t
 | 📊 **Insights** | Live KPIs and charts from the dataset (weekday vs weekend, monthly average, exam boost) and the static EDA charts |
 | ℹ️ **About** | Accuracy (random **and** chronological test), feature importances, limitations |
 
-**UX touches:** date picker (weekday and month filled in automatically), **⏱️ Use current time** button (Asia/Karachi), exam period switches on automatically in exam months (and can be toggled for "what if"), works in light and dark themes, interactive tooltips on every chart, friendly errors if `model.pkl` is missing or out of date.
+**UX touches:** date picker (weekday and month filled in automatically), **⏱️ Use current time** button (Asia/Karachi), exam period switches on automatically in exam months (and can be toggled for "what if"), works in light and dark themes, interactive tooltips on every chart, friendly errors if `models/model.pkl` is missing or out of date.
 
 ---
 
@@ -26,39 +26,47 @@ Pick a date and hour and instantly see how busy the campus library will be — t
 ```
 smart-campus-optimizer/
 │
-├── common.py             # Shared config, feature engineering, prediction helpers
-├── charts.py             # Altair chart builders used by the app
-├── generate_data.py      # Phase 1 — Synthetic dataset generator (has --days/--seed/--noise)
-├── eda.py                # Phase 2 — EDA: 4 static charts
-├── train_model.py        # Phase 3 — Training + evaluation + model.pkl
-├── app.py                # Phase 4 — Streamlit web app (5 tabs)
-├── test_project.py       # Self-check: 23 tests incl. the running app
+├── app.py                    # Phase 4 — Streamlit web app (5 tabs)
 │
-├── .streamlit/config.toml    # Accent colour
+├── src/
+│   ├── common.py             # Shared config, feature engineering, prediction helpers
+│   ├── charts.py             # Altair chart builders used by the app
+│   ├── generate_data.py      # Phase 1 — Synthetic dataset generator (--days/--seed/--noise)
+│   ├── eda.py                # Phase 2 — EDA: 4 static charts
+│   └── train_model.py        # Phase 3 — Training + evaluation + model.pkl
+│
+├── tests/
+│   └── test_project.py       # Self-check: 23 tests incl. the running app
+│
+├── data/
+│   └── campus_library_data.csv   # Generated dataset (8,784 rows)
+│
+├── models/
+│   └── model.pkl                 # Saved model + feature list + test metrics
+│
+├── figures/
+│   ├── eda_heatmap.png   eda_exam_vs_normal.png   eda_boxplot.png   eda_monthly.png
+│   └── feature_importances.png   actual_vs_predicted.png
+│
+├── .streamlit/
+│   └── config.toml           # Accent colour
 ├── .gitignore
 ├── requirements.txt
-│
-├── campus_library_data.csv   # Generated dataset (8,784 rows)
-├── model.pkl                 # Saved model + feature list + test metrics
-│
-├── eda_heatmap.png   eda_exam_vs_normal.png   eda_boxplot.png   eda_monthly.png
-├── feature_importances.png   actual_vs_predicted.png
-│
 └── README.md
 ```
 
 ### How the files connect
 
 ```
-common.py ─► generate_data.py ─► campus_library_data.csv ─┬─► eda.py ─► 4 EDA charts ─────┐
-(constants,                                                 └─► train_model.py ─► model.pkl ─┤
- build_features,                                                                             ▼
- predict/forecast helpers) ───────────────────────────────────────────────────────►  app.py ◄── charts.py
-                                                                                             ▲
-                                                           test_project.py ──────────────────┘ (checks everything)
+src/common.py ─► src/generate_data.py ─► data/campus_library_data.csv ─┬─► src/eda.py ─► figures/ (4 EDA charts) ─┐
+(constants,                                                             └─► src/train_model.py ─► models/model.pkl ─┤
+ build_features,                                                                                                  ▼
+ predict/forecast helpers) ───────────────────────────────────────────────────────────────────────────►  app.py ◄── src/charts.py
+                                                                                                                   ▲
+                                                                     tests/test_project.py ────────────────────────┘ (checks everything)
 ```
 
-`common.py` is the single source of truth. Training and the app call the **same** `build_features()`, and the app refuses to run if `model.pkl` was trained with a different feature list.
+`src/common.py` is the single source of truth. Training and the app call the **same** `build_features()`, and the app refuses to run if `models/model.pkl` was trained with a different feature list.
 
 ---
 
@@ -67,11 +75,11 @@ common.py ─► generate_data.py ─► campus_library_data.csv ─┬─► ed
 ```bash
 pip install -r requirements.txt
 
-python generate_data.py     # 1. synthetic data
-python eda.py               # 2. EDA charts
-python train_model.py       # 3. train + save model
-python test_project.py      # 4. (optional) check everything is connected
-streamlit run app.py        # 5. launch the app
+python src/generate_data.py     # 1. synthetic data
+python src/eda.py               # 2. EDA charts
+python src/train_model.py       # 3. train + save model
+python tests/test_project.py    # 4. (optional) check everything is connected
+streamlit run app.py            # 5. launch the app
 ```
 
 The ready-made data, model and charts are included, so `streamlit run app.py` works straight away.
@@ -82,11 +90,11 @@ The ready-made data, model and charts are included, so `streamlit run app.py` wo
 
 | Phase | Script | Key Skill |
 |-------|--------|-----------|
-| 1 — Data Generation | `generate_data.py` | `pandas`, `numpy`, statistical noise |
-| 2 — EDA | `eda.py` | `seaborn`, `matplotlib` |
-| 3 — Modelling | `train_model.py` | `RandomForestRegressor`, MAE/RMSE/R² |
-| 4 — Deployment | `app.py`, `charts.py` | `Streamlit`, `Altair` |
-| 5 — Quality | `test_project.py` | automated self-checks |
+| 1 — Data Generation | `src/generate_data.py` | `pandas`, `numpy`, statistical noise |
+| 2 — EDA | `src/eda.py` | `seaborn`, `matplotlib` |
+| 3 — Modelling | `src/train_model.py` | `RandomForestRegressor`, MAE/RMSE/R² |
+| 4 — Deployment | `app.py`, `src/charts.py` | `Streamlit`, `Altair` |
+| 5 — Quality | `tests/test_project.py` | automated self-checks |
 
 ---
 
@@ -116,10 +124,10 @@ The data has ±5 % (≈15 people) random noise by design, so an RMSE near 15 is 
 - **Weekly planner** heatmap and best-slots finder, **Compare** tab, **Insights** tab, **About** tab
 - CSV download of the day's forecast
 - Interactive Altair charts (tooltips) replace static Matplotlib images in the app
-- New `charts.py` (chart code) and `test_project.py` (23 automated checks)
-- `eda.py` adds a monthly chart; `train_model.py` adds a **chronological hold-out** test and stores more metrics
-- `generate_data.py` can be configured: `python generate_data.py --days 730 --seed 7 --noise 0.08`
-- `common.py` gains forecast helpers, study hours, timezone and a version number
+- New `src/charts.py` (chart code) and `tests/test_project.py` (23 automated checks)
+- `src/eda.py` adds a monthly chart; `src/train_model.py` adds a **chronological hold-out** test and stores more metrics
+- `src/generate_data.py` can be configured: `python src/generate_data.py --days 730 --seed 7 --noise 0.08`
+- `src/common.py` gains forecast helpers, study hours, timezone and a version number
 
 ### v2.0 — bug fixes and refactor
 - Fixed the month mismatch (old data covered Jan–Jun only; now all 12 months, 366 days)

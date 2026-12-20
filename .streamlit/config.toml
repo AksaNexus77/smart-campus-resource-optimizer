@@ -2,3 +2,10 @@
 # (choose from the Streamlit menu ⋮ → Settings → Theme).
 [theme]
 primaryColor = "#00C49A"
+
+# Friendly defaults for local use, CI smoke tests and container deployments.
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
